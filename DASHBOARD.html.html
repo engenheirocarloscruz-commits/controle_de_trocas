@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Siderúrgica MMA - Controle de Equipamentos</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- FIREBASE LIBRARIES -->
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        industrial: { blue: '#0067b8', gray: '#f3f4f6', dark: '#1f2937' }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .tab-content { display: none !important; }
+        .tab-content.active { display: block !important; }
+        #dashboard.tab-content.active { display: flex !important; }
+        @media print {
+            #sidebar, #mobile-header, #top-bar { display: none !important; }
+            #main-content { margin-left: 0 !important; width: 100% !important; }
+            .print-hidden { display: none !important; }
+        }
+    </style>
+</head>
+<body class="bg-industrial-gray font-sans text-gray-800 flex h-screen overflow-hidden" onload="inicializarSistema()">
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed top-5 right-5 z-50 transform translate-y-[-100px] opacity-0 transition-all duration-300 ease-in-out bg-green-800 text-white px-5 py-3 rounded-lg shadow-xl flex items-center gap-3 border border-green-600">
+        <i class="fa-solid fa-circle-check text-xl text-green-300"></i>
+        <div>
+            <p class="font-bold text-sm" id="toast-title">Ação Concluída!</p>
+            <p class="text-xs text-green-100" id="toast-message">Atualizado com sucesso.</p>
+        </div>
+    </div>
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="bg-gray-900 text-white w-64 flex-shrink-0 hidden md:flex flex-col absolute md:relative z-50 h-full transition-transform transform -translate-x-full md:translate-x-0">
+        <div class="p-6 flex items-center justify-between">
+            <h1 class="text-2xl font-bold uppercase tracking-wider"><i class="fa-solid fa-industry mr-2 text-industrial-blue"></i> MMA</h1>
+            <button onclick="toggleSidebar()" class="md:hidden text-white"><i class="fa-solid fa-times text-xl"></i></button>
+        </div>
+        <div class="px-6 pb-4 text-sm text-gray-400 border-b border-gray-700">Controle NUVEM</div>
+        <nav class="flex-1 mt-6">
+            <a href="#" onclick="switchTab('dashboard')" class="nav-link block px-6 py-4 hover:bg-gray-800 transition active bg-gray-800 border-l-4 border-industrial-blue text-industrial-blue" data-target="dashboard">
+                <i class="fa-solid fa-chart-line w-6"></i> Painel Operacional
+            </a>
+            <a href="#" onclick="switchTab('equipamentos')" class="nav-link block px-6 py-4 hover:bg-gray-800 transition border-l-4 border-transparent" data-target="equipamentos">
+                <i class="fa-solid fa-cogs w-6"></i> Equipamentos
+            </a>
+            <a href="#" onclick="switchTab('relatorios')" class="nav-link block px-6 py-4 hover:bg-gray-800 transition border-l-4 border-transparent" data-target="relatorios">
+                <i class="fa-solid fa-file-alt w-6"></i> Relatórios
+            </a>
+        </nav>
+        <div class="p-4 border-t border-gray-800 space-y-3">
+            <div class="text-xs text-center text-gray-400 font-semibold mb-1 uppercase pt-2">
+                <i class="fa-solid fa-cloud text-green-500 mr-1"></i> Sincronização Ativa
+            </div>
+            <button onclick="restaurarDadosPadrao()" class="w-full text-xs text-gray-400 hover:text-white py-2 border border-gray-800 hover:border-gray-600 rounded transition flex items-center justify-center gap-1">
+                <i class="fa-solid fa-rotate-left"></i> Restaurar Padrão
+            </button>
+        </div>
+    </aside>
+
+    <!-- Main Content -->
+    <div class="flex-1 flex flex-col h-screen overflow-hidden">
+        <header id="top-bar" class="bg-white border-b border-gray-200 p-4 flex justify-between items-center shadow-sm flex-shrink-0 z-10">
+            <div class="flex items-center gap-3">
+                <button onclick="toggleSidebar()" class="md:hidden text-gray-700 text-2xl focus:outline-none">
+                    <i class="fa-solid fa-bars"></i>
+                </button>
+                <div class="flex items-center gap-2">
+                    <span id="save-status-badge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-800 border border-green-200">
+                        <span class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
+                        Conectado em tempo real
+                    </span>
+                </div>
+            </div>
+        </header>
+
+        <main id="main-content" class="flex-1 overflow-y-auto p-4 md:p-8 w-full">
+            
+            <!-- TELA: DASHBOARD -->
+            <section id="dashboard" class="tab-content active h-full flex flex-col">
+                <h2 class="text-2xl font-bold text-industrial-dark mb-6">Painel Operacional</h2>
+                <!-- Status Cards -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6 flex-shrink-0">
+                    <div class="bg-white rounded-lg p-5 shadow border-l-8 border-green-500">
+                        <p class="text-gray-500 text-sm font-semibold uppercase">Em Dia</p>
+                        <p class="text-3xl font-bold text-gray-800 mt-1" id="dash-em-dia">0</p>
+                    </div>
+                    <div class="bg-white rounded-lg p-5 shadow border-l-8 border-yellow-500 flex flex-col justify-between">
+                        <div>
+                            <p class="text-gray-500 text-sm font-semibold uppercase">Próximo a Vencer (30 dias)</p>
+                            <p class="text-3xl font-bold text-gray-800 mt-1" id="dash-proximos">0</p>
+                        </div>
+                        <div id="dash-lista-proximos" class="mt-3 pt-2 border-t border-gray-100 text-xs text-gray-600 max-h-20 overflow-y-auto no-scrollbar"></div>
+                    </div>
+                    <div class="bg-white rounded-lg p-5 shadow border-l-8 border-red-500 flex flex-col justify-between">
+                        <div>
+                            <p class="text-gray-500 text-sm font-semibold uppercase">Vencidos</p>
+                            <p class="text-3xl font-bold text-gray-800 mt-1" id="dash-vencidos">0</p>
+                        </div>
+                        <div id="dash-lista-vencidos" class="mt-3 pt-2 border-t border-gray-100 text-xs text-red-700 font-medium max-h-20 overflow-y-auto no-scrollbar"></div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-4 gap-6 flex-1 min-h-[500px]">
+                    <!-- Calendário -->
+                    <div class="lg:col-span-3 bg-white flex flex-col border border-gray-300">
+                        <div class="flex items-center justify-between p-4 border-b border-gray-300">
+                            <div class="flex items-center gap-4">
+                                <div class="flex items-center border border-gray-300 rounded overflow-hidden">
+                                    <button onclick="irParaHoje()" class="px-4 py-1.5 bg-white hover:bg-gray-50 text-sm text-gray-700 font-medium">Hoje</button>
+                                </div>
+                                <div class="flex items-center gap-1">
+                                    <button onclick="mudarMes(-1)" class="w-8 h-8 flex items-center justify-center hover:bg-gray-100 rounded-full text-gray-600"><i class="fa-solid fa-chevron-left"></i></button>
+                                    <button onclick="mudarMes(1)" class="w-8 h-8 flex items-center justify-center hover:bg-gray-100 rounded-full text-gray-600"><i class="fa-solid fa-chevron-right"></i></button>
+                                </div>
+                                <h3 id="mes-ano-calendario" class="text-xl text-gray-800 font-medium capitalize"></h3>
+                            </div>
+                        </div>
+                        <div class="flex-1 overflow-x-auto">
+                            <div class="min-w-[700px] h-full flex flex-col">
+                                <div class="grid grid-cols-7 border-b border-gray-300 bg-white text-xs text-gray-600">
+                                    <div class="py-2 pl-2 border-r border-gray-200">domingo</div>
+                                    <div class="py-2 pl-2 border-r border-gray-200 font-bold text-gray-900">segunda-feira</div>
+                                    <div class="py-2 pl-2 border-r border-gray-200">terça-feira</div>
+                                    <div class="py-2 pl-2 border-r border-gray-200">quarta-feira</div>
+                                    <div class="py-2 pl-2 border-r border-gray-200">quinta-feira</div>
+                                    <div class="py-2 pl-2 border-r border-gray-200">sexta-feira</div>
+                                    <div class="py-2 pl-2">sábado</div>
+                                </div>
+                                <div id="calendario-grid" class="grid grid-cols-7 flex-1 auto-rows-[minmax(100px,_1fr)] border-b border-gray-300">
+                                    <!-- Renderizado via JS -->
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Histórico Recente -->
+                    <div class="bg-white p-6 border border-gray-300 overflow-y-auto">
+                        <h3 class="text-lg font-bold text-gray-800 mb-4"><i class="fa-solid fa-history mr-2 text-gray-500"></i> Últimas Trocas</h3>
+                        <ul id="recent-history-list" class="space-y-4">
+                            <!-- Renderizado via JS -->
+                        </ul>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TELA: EQUIPAMENTOS -->
+            <section id="equipamentos" class="tab-content">
+                <div class="flex flex-col md:flex-row justify-between md:items-center mb-6 gap-4">
+                    <h2 class="text-2xl font-bold text-industrial-dark">Gestão de Equipamentos</h2>
+                    
+                    <!-- BOTÃO NOVO EQUIPAMENTO AQUI -->
+                    <button onclick="openModal('modal-add')" class="bg-industrial-blue hover:bg-blue-700 text-white font-bold py-3 px-6 shadow transition w-full md:w-auto">
+                        <i class="fa-solid fa-plus mr-2"></i> Novo Equipamento
+                    </button>
+                    
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6" id="equipamentos-grid"></div>
+            </section>
+
+            <!-- TELA: RELATÓRIOS -->
+            <section id="relatorios" class="tab-content">
+                <div class="flex justify-between items-center mb-6 print-hidden">
+                    <h2 class="text-2xl font-bold text-industrial-dark">Relatórios de Histórico</h2>
+                    <button onclick="window.print()" class="bg-red-600 hover:bg-red-700 text-white py-2 px-4 shadow">
+                        <i class="fa-solid fa-file-pdf mr-1"></i> PDF / Imprimir
+                    </button>
+                </div>
+                <div class="bg-white shadow border border-gray-300 overflow-hidden">
+                    <table class="w-full text-left border-collapse" id="table-relatorios">
+                        <thead>
+                            <tr class="bg-gray-100 text-gray-700 text-sm uppercase border-b border-gray-300">
+                                <th class="p-4 border-r border-gray-300">Equipamento</th>
+                                <th class="p-4 border-r border-gray-300">Periodicidade</th>
+                                <th class="p-4 border-r border-gray-300">Status Atual</th>
+                                <th class="p-4">Histórico Completo (Datas)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="relatorios-body" class="text-sm"></tbody>
+                    </table>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- MODAIS (Adicionar / Editar) -->
+    
+    <!-- Modal Add (Inserir Equipamento) -->
+    <div id="modal-add" class="fixed inset-0 bg-black bg-opacity-50 hidden z-50 flex items-center justify-center p-4">
+        <div class="bg-white p-6 w-full max-w-md shadow-xl border border-gray-300">
+            <h3 class="text-xl font-medium mb-4 text-gray-800">Cadastrar Novo Equipamento</h3>
+            <form id="form-add-equipamento" onsubmit="addEquipamento(event)">
+                <div class="mb-4">
+                    <label class="block text-gray-600 text-sm mb-1">Nome do Equipamento</label>
+                    <input type="text" id="add-nome" required class="w-full border p-2 focus:border-industrial-blue">
+                </div>
+                <div class="mb-4">
+                    <label class="block text-gray-600 text-sm mb-1">Periodicidade de troca (dias)</label>
+                    <input type="number" id="add-dias" required min="1" class="w-full border p-2 focus:border-industrial-blue">
+                </div>
+                <div class="mb-6">
+                    <label class="block text-gray-600 text-sm mb-1">Data da Última Troca (Opcional)</label>
+                    <input type="date" id="add-data" class="w-full border p-2 focus:border-industrial-blue">
+                </div>
+                <div class="flex justify-end gap-3">
+                    <button type="button" onclick="closeModal('modal-add')" class="bg-gray-200 py-2 px-4 hover:bg-gray-300 transition">Cancelar</button>
+                    <button type="submit" class="bg-industrial-blue text-white py-2 px-4 hover:bg-blue-700 transition">Salvar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    
+    <!-- Modal Edit (Modificar Equipamento) -->
+    <div id="modal-edit" class="fixed inset-0 bg-black bg-opacity-50 hidden z-50 flex items-center justify-center p-4">
+        <div class="bg-white p-6 w-full max-w-md shadow-xl border border-gray-300">
+            <h3 class="text-xl font-medium mb-4 text-gray-800">Editar Equipamento</h3>
+            <form id="form-edit-equipamento" onsubmit="salvarEdicaoEquipamento(event)">
+                <input type="hidden" id="edit-id">
+                <div class="mb-4">
+                    <label class="block text-gray-600 text-sm mb-1">Nome do Equipamento</label>
+                    <input type="text" id="edit-nome" required class="w-full border p-2 focus:border-industrial-blue">
+                </div>
+                <div class="mb-6">
+                    <label class="block text-gray-600 text-sm mb-1">Periodicidade de troca (dias)</label>
+                    <input type="number" id="edit-dias" required min="1" class="w-full border p-2 focus:border-industrial-blue">
+                </div>
+                <div class="flex justify-end gap-3">
+                    <button type="button" onclick="closeModal('modal-edit')" class="bg-gray-200 py-2 px-4 hover:bg-gray-300 transition">Cancelar</button>
+                    <button type="submit" class="bg-industrial-blue text-white py-2 px-4 hover:bg-blue-700 transition">Salvar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- LOGICA E INTEGRAÇÃO FIREBASE -->
+    <script>
+        // ==========================================
+        // 1. COLE A SUA CONFIGURAÇÃO DO FIREBASE AQUI
+        // ==========================================
+        const firebaseConfig = {
+            apiKey: "SUA_API_KEY_AQUI",
+            authDomain: "SEU_DOMINIO.firebaseapp.com",
+            projectId: "SEU_PROJETO_ID",
+            storageBucket: "SEU_STORAGE.appspot.com",
+            messagingSenderId: "SEU_SENDER_ID",
+            appId: "SEU_APP_ID"
+        };
+
+        // Inicializar Firebase
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+
+        // ==========================================
+
+        const dadosPadrao = [
+            { id: 1, nome: "Filtro Exaustor Alto Forno", periodicidade: 30, historico: ["2026-07-15", "2026-06-15"] },
+            { id: 2, nome: "Correia Transportadora B", periodicidade: 90, historico: ["2026-05-20"] },
+            { id: 3, nome: "Válvula de Pressão Caldeira", periodicidade: 180, historico: ["2026-08-10"] },
+            { id: 4, nome: "Sensores de Temperatura Forno 2", periodicidade: 15, historico: ["2026-08-01"] },
+            { id: 5, nome: "EXTRATORA 6", periodicidade: 30, historico: ["2026-07-20"] },
+            { id: 6, nome: "OXICORTE 5", periodicidade: 30, historico: ["2026-07-09"] }
+        ];
+
+        let equipamentos = [];
+        const hoje = new Date(); 
+        let dataVisualizacaoCalendario = new Date(hoje);
+
+        function inicializarSistema() {
+            // Escuta a Nuvem em tempo real
+            db.collection("siderurgica").doc("dados").onSnapshot((doc) => {
+                if (doc.exists) {
+                    equipamentos = doc.data().lista;
+                    render(); 
+                } else {
+                    equipamentos = JSON.parse(JSON.stringify(dadosPadrao));
+                    sincronizarComNuvem(false);
+                }
+            }, (error) => {
+                console.error("Erro na nuvem: ", error);
+                mostrarToast("Erro de Conexão", "Não foi possível carregar os dados.");
+            });
+        }
+
+        function sincronizarComNuvem(mostrarAviso = true) {
+            db.collection("siderurgica").doc("dados").set({
+                lista: equipamentos
+            }).then(() => {
+                if (mostrarAviso) mostrarToast("Sincronizado na Nuvem!", "As alterações já estão ativas para todos.");
+            }).catch((error) => {
+                console.error("Erro ao salvar:", error);
+            });
+        }
+
+        // --- FUNÇÕES DE INSERIR E MODIFICAR EQUIPAMENTOS ---
+        
+        function addEquipamento(e) {
+            e.preventDefault();
+            const nomeInput = document.getElementById('add-nome');
+            const diasInput = document.getElementById('add-dias');
+            const dataInput = document.getElementById('add-data');
+
+            equipamentos.push({
+                id: Date.now(),
+                nome: nomeInput.value.trim(),
+                periodicidade: parseInt(diasInput.value),
+                historico: dataInput.value ? [dataInput.value] : []
+            });
+            
+            sincronizarComNuvem(); // Salva na Nuvem
+            closeModal('modal-add');
+            
+            // Limpa o formulário para o próximo
+            nomeInput.value = ''; 
+            diasInput.value = ''; 
+            dataInput.value = '';
+        }
+
+        function abrirEditarEquipamento(id) {
+            const eq = equipamentos.find(e => e.id === id);
+            document.getElementById('edit-id').value = eq.id;
+            document.getElementById('edit-nome').value = eq.nome;
+            document.getElementById('edit-dias').value = eq.periodicidade;
+            openModal('modal-edit');
+        }
+
+        function salvarEdicaoEquipamento(e) {
+            e.preventDefault();
+            const id = parseInt(document.getElementById('edit-id').value);
+            const nome = document.getElementById('edit-nome').value.trim();
+            const periodicidade = parseInt(document.getElementById('edit-dias').value);
+
+            const eq = equipamentos.find(e => e.id === id);
+            if (eq) {
+                eq.nome = nome;
+                eq.periodicidade = periodicidade;
+                sincronizarComNuvem(); 
+                closeModal('modal-edit');
+            }
+        }
+
+        function excluirEquipamento(id) {
+            const eq = equipamentos.find(e => e.id === id);
+            if(confirm(`Deseja excluir permanentemente o equipamento "${eq ? eq.nome : ''}"?`)) {
+                equipamentos = equipamentos.filter(e => e.id !== id);
+                sincronizarComNuvem(); 
+            }
+        }
+
+        function registrarTroca(id) {
+            const eq = equipamentos.find(e => e.id === id);
+            if(confirm(`Confirmar a troca de ${eq.nome} para a data de HOJE?`)) {
+                // Pega a data real atual formatada como YYYY-MM-DD
+                const ano = hoje.getFullYear();
+                const mes = String(hoje.getMonth() + 1).padStart(2, '0');
+                const dia = String(hoje.getDate()).padStart(2, '0');
+                const dataHojeStr = `${ano}-${mes}-${dia}`;
+                
+                eq.historico.unshift(dataHojeStr);
+                sincronizarComNuvem(); 
+            }
+        }
+
+        function restaurarDadosPadrao() {
+            if (confirm("ATENÇÃO! Isso vai apagar os dados de TODOS e restaurar para o padrão inicial. Tem certeza?")) {
+                equipamentos = JSON.parse(JSON.stringify(dadosPadrao));
+                sincronizarComNuvem();
+            }
+        }
+
+        // --- FUNÇÕES DE INTERFACE ---
+        function mostrarToast(titulo, mensagem) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-title').innerText = titulo;
+            document.getElementById('toast-message').innerText = mensagem;
+            toast.classList.remove('translate-y-[-100px]', 'opacity-0');
+            toast.classList.add('translate-y-0', 'opacity-100');
+            setTimeout(() => {
+                toast.classList.remove('translate-y-0', 'opacity-100');
+                toast.classList.add('translate-y-[-100px]', 'opacity-0');
+            }, 3000);
+        }
+
+        function toggleSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            sidebar.classList.toggle('-translate-x-full');
+            sidebar.classList.toggle('hidden');
+        }
+
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+            document.getElementById(tabId).classList.add('active');
+            document.querySelectorAll('.nav-link').forEach(el => {
+                el.classList.remove('bg-gray-800', 'border-industrial-blue', 'text-industrial-blue');
+                el.classList.add('border-transparent');
+                if(el.getAttribute('data-target') === tabId) {
+                    el.classList.add('bg-gray-800', 'border-industrial-blue', 'text-industrial-blue');
+                    el.classList.remove('border-transparent');
+                }
+            });
+            if(window.innerWidth < 768) toggleSidebar(); 
+        }
+
+        function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+        function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+        function mudarMes(delta) { dataVisualizacaoCalendario.setMonth(dataVisualizacaoCalendario.getMonth() + delta); renderCalendario(); }
+        function irParaHoje() { dataVisualizacaoCalendario = new Date(hoje); renderCalendario(); }
+        
+        function parseData(dateStr) { return new Date(dateStr + "T00:00:00"); }
+        function formatarData(dateStr) {
+            if(!dateStr) return 'Nenhuma';
+            const partes = dateStr.split('-');
+            return `${partes[2]}/${partes[1]}/${partes[0]}`;
+        }
+        
+        function calcularProximaTroca(ultimaTrocaStr, periodicidade) {
+            if(!ultimaTrocaStr) return null;
+            let d = parseData(ultimaTrocaStr);
+            d.setDate(d.getDate() + parseInt(periodicidade));
+            return d;
+        }
+
+        function obterStatus(ultimaTrocaStr, periodicidade) {
+            if(!ultimaTrocaStr) return { class: 'bg-red-100 text-red-800 border-red-500', texto: 'Sem Troca/Vencido', calc: -1 };
+            const proxima = calcularProximaTroca(ultimaTrocaStr, periodicidade);
+            
+            // Para não ter erro de fuso horário, zera as horas de hoje
+            const hojeZerado = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+            const diffDias = Math.ceil((proxima - hojeZerado) / (1000 * 60 * 60 * 24));
+            
+            if (diffDias < 0) return { class: 'bg-red-100 text-red-800 border-red-500', texto: 'Vencido', calc: diffDias, icone: 'fa-triangle-exclamation' };
+            if (diffDias <= 30) return { class: 'bg-yellow-100 text-yellow-800 border-yellow-500', texto: 'Próximo a Vencer', calc: diffDias, icone: 'fa-clock' };
+            return { class: 'bg-green-100 text-green-800 border-green-500', texto: 'Em Dia', calc: diffDias, icone: 'fa-check-circle' };
+        }
+
+        // RENDERS
+        function renderDashboard() {
+            let emDia = 0, proximos = 0, vencidos = 0;
+            let htmlProximos = '', htmlVencidos = '';
+
+            equipamentos.forEach(eq => {
+                const status = obterStatus(eq.historico[0], eq.periodicidade);
+                
+                if (status.texto === 'Vencido' || status.texto === 'Sem Troca/Vencido') {
+                    vencidos++;
+                    let infoVencimento = "";
+                    const dtVenc = calcularProximaTroca(eq.historico[0], eq.periodicidade);
+                    if (dtVenc) {
+                        const d = String(dtVenc.getDate()).padStart(2, '0');
+                        const m = String(dtVenc.getMonth() + 1).padStart(2, '0');
+                        infoVencimento = ` (Venceu em: ${d}/${m}/${dtVenc.getFullYear()})`;
+                    }
+                    let estilo = eq.nome === 'OXICORTE 5' ? 'font-weight:bold; color:#e74c3c;' : 'color:#b91c1c;';
+                    htmlVencidos += `<div class="py-1" style="${estilo}">• ${eq.nome}${infoVencimento}</div>`;
+                } else if (status.texto === 'Próximo a Vencer') {
+                    proximos++;
+                    let estilo = eq.nome === 'EXTRATORA 6' ? 'font-weight:bold; color:#d4ac0d;' : 'color:#b45309;';
+                    htmlProximos += `<div class="py-1" style="${estilo}">• ${eq.nome} (${status.calc} dias restantes)</div>`;
+                } else { emDia++; }
+            });
+
+            document.getElementById('dash-em-dia').innerText = emDia;
+            document.getElementById('dash-proximos').innerText = proximos;
+            document.getElementById('dash-vencidos').innerText = vencidos;
+            document.getElementById('dash-lista-proximos').innerHTML = htmlProximos;
+            document.getElementById('dash-lista-vencidos').innerHTML = htmlVencidos;
+        }
+
+        function renderCalendario() {
+            const grid = document.getElementById('calendario-grid');
+            if(!grid) return; grid.innerHTML = '';
+            
+            const ano = dataVisualizacaoCalendario.getFullYear();
+            const mes = dataVisualizacaoCalendario.getMonth();
+            document.getElementById('mes-ano-calendario').innerText = `${dataVisualizacaoCalendario.toLocaleString('pt-BR', { month: 'long' })} ${ano}`;
+            
+            const primeiroDia = new Date(ano, mes, 1).getDay();
+            const diasNoMes = new Date(ano, mes + 1, 0).getDate();
+            
+            for (let i = 0; i < primeiroDia; i++) grid.innerHTML += `<div class="border-r border-gray-200 bg-gray-50"></div>`;
+            
+            const evts = {};
+            equipamentos.forEach(eq => {
+                const px = calcularProximaTroca(eq.historico[0], eq.periodicidade);
+                if (px && px.getMonth() === mes && px.getFullYear() === ano) {
+                    const d = px.getDate();
+                    if (!evts[d]) evts[d] = [];
+                    const s = obterStatus(eq.historico[0], eq.periodicidade);
+                    
+                    let bg = "bg-blue-100 border-blue-500 text-blue-800";
+                    let cStyle = "";
+                    if (s.texto === 'Vencido' || s.texto === 'Sem Troca/Vencido') {
+                        bg = "bg-red-100 border-red-500 text-red-800";
+                        if(eq.nome === 'OXICORTE 5') cStyle = "font-weight: bold;";
+                    } else if (s.texto === 'Próximo a Vencer') {
+                        bg = "bg-yellow-100 border-yellow-500 text-yellow-800";
+                        if(eq.nome === 'EXTRATORA 6') cStyle = "font-weight: bold; color: #b7791f;";
+                    }
+                    evts[d].push(`<div class="text-[10px] sm:text-xs p-1 mt-1 rounded border-l-4 ${bg}" style="${cStyle} truncate">• ${eq.nome}</div>`);
+                }
+            });
+            
+            for (let dia = 1; dia <= diasNoMes; dia++) {
+                const isHj = (dia === hoje.getDate() && mes === hoje.getMonth() && ano === hoje.getFullYear());
+                const hjB = isHj ? `<span class="bg-industrial-blue text-white w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold">${dia}</span>` : `<span class="text-gray-700 text-sm p-1">${dia}</span>`;
+                grid.innerHTML += `<div class="border-r border-gray-200 p-1 flex flex-col h-full min-h-[100px] ${isHj ? 'bg-blue-50' : 'bg-white'}"><div class="flex justify-end mb-1">${hjB}</div><div class="flex-1 overflow-y-auto no-scrollbar space-y-1">${evts[dia] ? evts[dia].join('') : ''}</div></div>`;
+            }
+        }
+
+        function renderHistoricoRecente() {
+            const list = document.getElementById('recent-history-list');
+            if(!list) return;
+            let hist = [];
+            equipamentos.forEach(eq => {
+                if(eq.historico.length > 0) hist.push({ n: eq.nome, d: parseData(eq.historico[0]), s: formatarData(eq.historico[0]) });
+            });
+            hist.sort((a,b) => b.d - a.d);
+            list.innerHTML = hist.slice(0, 5).map(h => `<li class="flex justify-between border-b border-gray-100 pb-2"><span class="text-gray-700 font-medium text-sm">${h.n}</span><span class="text-gray-500 text-xs">${h.s}</span></li>`).join('');
+        }
+
+        function renderEquipamentos() {
+            const c = document.getElementById('equipamentos-grid');
+            if(!c) return; c.innerHTML = '';
+            equipamentos.forEach(eq => {
+                const s = obterStatus(eq.historico[0], eq.periodicidade);
+                let bCor = s.texto === 'Em Dia' ? 'bg-green-600 hover:bg-green-700' : (s.texto === 'Próximo a Vencer' ? 'bg-yellow-500 hover:bg-yellow-600' : 'bg-red-600 hover:bg-red-700');
+                
+                c.innerHTML += `
+                    <div class="bg-white rounded-lg shadow border border-gray-200 p-5 flex flex-col">
+                        <div class="flex justify-between items-start mb-4">
+                            <h4 class="font-bold text-lg text-gray-800">${eq.nome}</h4>
+                            <div class="flex gap-2">
+                                <!-- Botões de Editar e Excluir -->
+                                <button onclick="abrirEditarEquipamento(${eq.id})" class="text-gray-400 hover:text-industrial-blue" title="Editar"><i class="fa-solid fa-pen"></i></button>
+                                <button onclick="excluirEquipamento(${eq.id})" class="text-gray-400 hover:text-red-500" title="Excluir"><i class="fa-solid fa-trash"></i></button>
+                            </div>
+                        </div>
+                        <div class="text-sm text-gray-600 mb-4 flex-1">
+                            <p><i class="fa-solid fa-clock-rotate-left w-5 mr-1 text-gray-400"></i> Troca a cada: <strong>${eq.periodicidade} dias</strong></p>
+                            <p class="mt-2"><i class="fa-solid fa-calendar-check w-5 mr-1 text-gray-400"></i> Última: ${formatarData(eq.historico[0])}</p>
+                            <div class="mt-3 p-2 rounded border ${s.class} flex items-center gap-2 text-xs font-semibold"><i class="fa-solid ${s.icone}"></i> ${s.texto}</div>
+                        </div>
+                        <button onclick="registrarTroca(${eq.id})" class="w-full text-white font-bold py-2 px-4 rounded shadow transition ${bCor}"><i class="fa-solid fa-arrows-rotate mr-1"></i> Registrar Troca Hoje</button>
+                    </div>`;
+            });
+        }
+
+        function renderRelatorios() {
+            const body = document.getElementById('relatorios-body');
+            if(!body) return; body.innerHTML = '';
+            equipamentos.forEach(eq => {
+                const s = obterStatus(eq.historico[0], eq.periodicidade);
+                let hFmt = eq.historico.length > 0 ? eq.historico.map(h => formatarData(h)).join(', ') : 'Sem Registro';
+                body.innerHTML += `
+                    <tr class="border-b border-gray-200 hover:bg-gray-50">
+                        <td class="p-4 font-medium text-gray-800">${eq.nome}</td>
+                        <td class="p-4 text-gray-600">${eq.periodicidade} dias</td>
+                        <td class="p-4"><span class="px-2 py-1 rounded text-xs font-semibold border ${s.class}">${s.texto}</span></td>
+                        <td class="p-4 text-gray-500">${hFmt}</td>
+                    </tr>`;
+            });
+        }
+
+        function render() {
+            renderDashboard();
+            renderCalendario();
+            renderHistoricoRecente();
+            renderEquipamentos();
+            renderRelatorios();
+        }
+    </script>
+</body>
+</html>
